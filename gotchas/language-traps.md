@@ -155,3 +155,61 @@ proc (1) = minimize(fct, x0, method="", GRADCHECK_KW=0, ...);
 // RIGHT
 proc (1) = minimize(fct, x0, method="", gradCheck=0, ...);
 ```
+
+## A proc returning a struct must declare its type to be assigned freely
+
+A procedure declared `proc (struct T) = f(...)` can be assigned to an
+undeclared variable: `r = f(x);` then `r.field` works. A procedure declared
+`proc (1)` that returns a struct (or may return one of several struct types)
+cannot: the assignment stops with G0181 "Illegal assignment - type mismatch".
+The caller must declare the variable first, and the declared type must match
+at run time (G0506 otherwise). Passing the call straight to another procedure,
+`g(f(x))`, works either way. Checked in GAUSS 26 and GAUSS 27, 9 Dec 2026.
+
+```gauss
+proc (1) = fcomp(k);                // may return struct ra or struct rb
+    ...
+endp;
+
+r = fcomp(1);                       // WRONG: G0181
+struct ra r;  r = fcomp(1);         // RIGHT, if fcomp(1) returns struct ra
+usea(fcomp(1));                     // works: passed directly
+```
+
+So a procedure that returns a struct should return one declared type; a
+procedure that could return several types needs one result type first.
+`show` is a GAUSS command: a procedure named `show` fails to compile (G0158).
+
+## A keyword or argument must not share a built-in function's name
+
+Inside a procedure, a parameter named like a kernel built-in function
+(for example `date`) is silently ignored: the body
+sees the built-in, and the value the caller passed is dropped with no message.
+A parameter named like a procedure (not a built-in) does take the caller's
+value. Checked in GAUSS 26 and GAUSS 27, 10 Dec 2026.
+
+```gauss
+proc (1) = byintrinsic(x, date="given");
+    retp(date);
+endp;
+
+print byintrinsic(1, date="1975");   // WRONG: prints today's date, 4x1
+```
+
+Pick a name that is not a built-in (`fit_date`, not `date`). `varget` cannot
+read the parameter either, so there is no way to recover the passed value.
+
+## `type({})` is 0, not 6
+
+The empty matrix `{}` has type 0, so a test for a numeric value with
+`type(x) == 6` is false for `{}`, also when it arrives as a keyword's value.
+Test for "not given" with `isempty`, before or alongside the type test.
+Checked in GAUSS 27, 10 Dec 2026.
+
+```gauss
+proc (1) = levels_or_default(level={});
+    if type(level) == 6 and isempty(level); retp(0.68); endif;   // WRONG: never true for {}
+    if isempty(level); retp(0.68); endif;                          // works
+    retp(level);
+endp;
+```
